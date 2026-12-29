@@ -296,13 +296,51 @@ export async function GET() {
       (a, b) => b.valueCents - a.valueCents
     );
 
-    // WhatsApp Bot activity
+    // WhatsApp Bot activity & Abandoned Carts
     const activeSessionsCount = allSessions.filter(
       (s) => s.state !== "IDLE" || (Array.isArray(s.cartJson) && s.cartJson.length > 0)
     ).length;
     const activeCartsCount = allSessions.filter(
       (s) => Array.isArray(s.cartJson) && s.cartJson.length > 0
     ).length;
+    const pausedSessionsCount = allSessions.filter((s) => s.botPaused).length;
+    const nowMs = now.getTime();
+
+    const abandonedCarts = allSessions
+      .filter((s) => Array.isArray(s.cartJson) && s.cartJson.length > 0)
+      .map((s) => {
+        const items = s.cartJson
+          .map((ci) => {
+            const p = productById.get(ci.productId);
+            if (!p) return null;
+            return {
+              name: p.name,
+              qty: ci.qty,
+              lineTotalCents: p.priceCents * ci.qty,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        const totalCents = items.reduce((acc, i) => acc + i.lineTotalCents, 0);
+        const itemCount = items.reduce((acc, i) => acc + i.qty, 0);
+        const idleMinutes = Math.max(
+          0,
+          Math.floor((nowMs - new Date(s.updatedAt).getTime()) / 60000)
+        );
+        const cust = customerByPhone.get(s.phone);
+        return {
+          sessionId: s.id,
+          phone: s.phone,
+          customerName: cust?.name ?? `WhatsApp ${s.phone.slice(-4)}`,
+          itemCount,
+          totalCents,
+          idleMinutes,
+          isAbandoned: idleMinutes >= 120,
+          lastReminderAt: s.lastReminderAt,
+        };
+      })
+      .filter((c) => c.itemCount > 0)
+      .sort((a, b) => b.idleMinutes - a.idleMinutes)
+      .slice(0, 5);
     const inboundMessagesCount = recentMessagesRaw.filter(
       (m) => m.direction === "INBOUND"
     ).length;
@@ -382,6 +420,7 @@ export async function GET() {
         fulfillmentRate,
         activeSessionsCount,
         activeCartsCount,
+        pausedSessionsCount,
         recentMessagesCount: recentMessagesRaw.length,
         inboundMessagesCount,
         outboundMessagesCount,
@@ -392,6 +431,7 @@ export async function GET() {
       topCustomers,
       categoryBreakdown,
       recentMessages,
+      abandonedCarts,
       pendingInvoices,
       lowStockProducts,
       recentOrders,

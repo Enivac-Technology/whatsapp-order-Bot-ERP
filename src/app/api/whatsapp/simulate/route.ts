@@ -78,10 +78,17 @@ export async function POST(req: NextRequest) {
       .where(eq(whatsappMessages.phone, phone))
       .orderBy(asc(whatsappMessages.createdAt));
 
+    const [session] = await db
+      .select()
+      .from(whatsappSessions)
+      .where(eq(whatsappSessions.phone, phone));
+
     return NextResponse.json({
       ok: true,
       customer: result.customer,
       outbound: result.outbound,
+      paused: result.paused,
+      session: session ?? null,
       messages,
     });
   } catch (err) {

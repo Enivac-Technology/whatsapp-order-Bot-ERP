@@ -21,6 +21,10 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Sparkles,
+  BellRing,
+  ShoppingBag,
+  Megaphone,
+  PauseCircle,
 } from "lucide-react";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import {
@@ -62,6 +66,7 @@ interface DashboardData {
     fulfillmentRate: number;
     activeSessionsCount: number;
     activeCartsCount: number;
+    pausedSessionsCount: number;
     recentMessagesCount: number;
     inboundMessagesCount: number;
     outboundMessagesCount: number;
@@ -100,6 +105,16 @@ interface DashboardData {
     body: string;
     channel: "CLOUD_API" | "SIMULATOR";
     createdAt: string;
+  }>;
+  abandonedCarts: Array<{
+    sessionId: number;
+    phone: string;
+    customerName: string;
+    itemCount: number;
+    totalCents: number;
+    idleMinutes: number;
+    isAbandoned: boolean;
+    lastReminderAt: string | null;
   }>;
   pendingInvoices: Array<{
     id: number;
@@ -173,6 +188,26 @@ export default function DashboardPage() {
   const [orderFilter, setOrderFilter] = useState<
     "ALL" | "WHATSAPP" | "ERP_MANUAL" | "ACTIVE"
   >("ALL");
+  const [remindingPhone, setRemindingPhone] = useState<string | null>(null);
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
+
+  async function triggerCartReminder(phone: string) {
+    setRemindingPhone(phone);
+    setReminderNotice(null);
+    try {
+      const res = await fetch("/api/whatsapp/abandoned-carts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+      if (res.ok) {
+        setReminderNotice(`Sent cart recovery reminder to ${phone}`);
+        await load();
+      }
+    } finally {
+      setRemindingPhone(null);
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -259,11 +294,23 @@ export default function DashboardPage() {
               Manage Orders
             </Link>
             <Link
-              href="/whatsapp"
+              href="/whatsapp?tab=campaigns"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-white backdrop-blur-xs transition-colors"
+            >
+              <Megaphone className="w-4 h-4" />
+              Broadcast
+            </Link>
+            <Link
+              href="/whatsapp?tab=inbox"
               className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm shadow-emerald-500/25 transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
-              WhatsApp Simulator
+              WhatsApp Hub
+              {data && data.kpis.pausedSessionsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-bold">
+                  {data.kpis.pausedSessionsCount} handover
+                </span>
+              )}
             </Link>
           </div>
         </div>
@@ -880,6 +927,93 @@ export default function DashboardPage() {
                         </div>
                       );
                     })
+                  )}
+                </div>
+              </div>
+
+              {/* Abandoned Cart Recovery Widget */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                      <ShoppingBag className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2 className="font-semibold text-slate-900 text-sm">
+                        Cart Recovery
+                      </h2>
+                    </div>
+                  </div>
+                  <Link
+                    href="/whatsapp?tab=abandoned"
+                    className="text-xs font-medium text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1"
+                  >
+                    Manage <ArrowRight className="w-3 h-3" />
+                  </Link>
+                </div>
+
+                {reminderNotice && (
+                  <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-100 text-emerald-800 text-xs">
+                    ✓ {reminderNotice}
+                  </div>
+                )}
+
+                {data.kpis.pausedSessionsCount > 0 && (
+                  <Link
+                    href="/whatsapp?tab=inbox"
+                    className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 text-amber-900 text-xs flex items-center justify-between hover:bg-amber-100/70 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+                      {data.kpis.pausedSessionsCount} chat
+                      {data.kpis.pausedSessionsCount === 1 ? "" : "s"} awaiting
+                      human agent
+                    </span>
+                    <span className="font-semibold">Open Inbox →</span>
+                  </Link>
+                )}
+
+                <div className="divide-y divide-slate-100">
+                  {data.abandonedCarts.length === 0 ? (
+                    <div className="p-6 text-center text-sm text-slate-400">
+                      No open or abandoned WhatsApp carts right now.
+                    </div>
+                  ) : (
+                    data.abandonedCarts.map((c) => (
+                      <div
+                        key={c.sessionId}
+                        className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-sm text-slate-900 truncate">
+                              {c.customerName}
+                            </span>
+                            {c.isAbandoned && (
+                              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0">
+                                &gt;2h
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {c.itemCount} item{c.itemCount === 1 ? "" : "s"} •{" "}
+                            {formatMoney(c.totalCents)} •{" "}
+                            {c.idleMinutes < 60
+                              ? `${c.idleMinutes}m idle`
+                              : `${Math.floor(c.idleMinutes / 60)}h idle`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={remindingPhone !== null}
+                          onClick={() => triggerCartReminder(c.phone)}
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          <BellRing className="w-3 h-3" />
+                          {remindingPhone === c.phone ? "..." : "Remind"}
+                        </button>
+                      </div>
+                    ))
                   )}
                 </div>
               </div>

@@ -18,6 +18,10 @@ import {
 } from "@/lib/format";
 import { createOrderWithInvoice } from "@/lib/erp/order-service";
 import { sendWhatsAppMessage } from "@/lib/whatsapp/cloud-api";
+import {
+  detectHumanHandoverIntent,
+  parseNaturalLanguageOrder,
+} from "@/lib/whatsapp/nlp-order-parser";
 
 export interface InboundMessageInput {
   phone: string;
@@ -122,6 +126,42 @@ export async function processInboundWhatsAppMessage(
   });
 
   const lower = rawText.toLowerCase();
+
+  // Human Agent Handover check: if bot is paused for this conversation, stay silent unless customer resumes bot
+  if (session.botPaused) {
+    if (["resume bot", "bot", "start bot"].includes(lower)) {
+      await db
+        .update(whatsappSessions)
+        .set({
+          botPaused: false,
+          pausedBy: "",
+          handoverReason: "",
+          updatedAt: new Date(),
+        })
+        .where(eq(whatsappSessions.id, session.id));
+
+      const resumed = await sendWhatsAppMessage({
+        to: phone,
+        text: `🤖 Automated Order Bot is back online! Type *catalog* or tell me what you'd like to order.`,
+        buttons: [
+          { id: "catalog", title: "Browse Catalog" },
+          { id: "cart", title: "View Cart" },
+        ],
+        senderRole: "BOT",
+        channel: input.channel,
+        attemptCloudApi: input.channel === "CLOUD_API",
+      });
+      return { customer, outbound: resumed, paused: false };
+    }
+
+    await db
+      .update(whatsappSessions)
+      .set({ updatedAt: new Date() })
+      .where(eq(whatsappSessions.id, session.id));
+
+    return { customer, outbound: null, paused: true };
+  }
+
   const cart: CartItem[] = Array.isArray(session.cartJson)
     ? [...session.cartJson]
     : [];
@@ -143,18 +183,36 @@ export async function processInboundWhatsAppMessage(
         `👋 Welcome to *${BUSINESS_NAME}*, ${customer.name}!\n\n` +
         `Order directly from our live ERP inventory:\n` +
         `• Tap *Browse Catalog* or type \`catalog\`\n` +
-        `• Add items with \`add <SKU> <qty>\` (e.g. \`add COF-001 2\`)\n` +
-        `• Type \`cart\`, \`checkout\`, or \`orders\` anytime.`,
+        `• Or just type naturally! e.g. _"Send 2 coffee and 1 mug to my usual address"_\n` +
+        `• Type \`agent\` anytime to chat with a human staff member.`,
       buttons: [
         { id: "catalog", title: "Browse Catalog" },
         { id: "cart", title: "View Cart" },
         { id: "orders", title: "My Orders" },
       ],
     };
+  } else if (detectHumanHandoverIntent(rawText) && lower !== "help") {
+    await db
+      .update(whatsappSessions)
+      .set({
+        botPaused: true,
+        pausedBy: "Customer",
+        handoverReason: rawText.slice(0, 120),
+        updatedAt: new Date(),
+      })
+      .where(eq(whatsappSessions.id, session.id));
+
+    reply = {
+      text:
+        `👩‍💼 *Connecting you to a human agent*\n\n` +
+        `I've paused the automated bot and flagged your conversation in our Live Inbox. A staff member will reply shortly.\n\n` +
+        `_(Reply \`resume bot\` anytime to switch back to automated ordering.)_`,
+    };
   } else if (lower === "help") {
     reply = {
       text:
         `📖 *Order Bot Commands*\n\n` +
+        `• *Natural Language*: _"Send 3 filters and 2 hoses to my usual address"_\n` +
         `• \`catalog\` — View in-stock products\n` +
         `• \`add <SKU or #> [qty]\` — Add item to cart\n` +
         `• \`remove <SKU or #>\` — Remove item from cart\n` +
@@ -162,7 +220,7 @@ export async function processInboundWhatsAppMessage(
         `• \`checkout\` — Complete your order\n` +
         `• \`orders\` — Track your recent orders\n` +
         `• \`status ORD-1001\` — Check specific order\n` +
-        `• \`clear\` — Empty cart`,
+        `• \`agent\` — Talk to a human staff member`,
       buttons: [
         { id: "catalog", title: "Browse Catalog" },
         { id: "cart", title: "View Cart" },
@@ -618,18 +676,139 @@ export async function processInboundWhatsAppMessage(
       };
     }
   } else {
-    reply = {
-      text:
-        `I didn't quite catch that. Try one of the buttons below, or type:\n` +
-        `• \`catalog\` to browse products\n` +
-        `• \`add COF-001 2\` to add to cart\n` +
-        `• \`help\` for all commands`,
-      buttons: [
-        { id: "catalog", title: "Browse Catalog" },
-        { id: "cart", title: "View Cart" },
-        { id: "orders", title: "My Orders" },
-      ],
-    };
+    // AI Natural Language Ordering fallback
+    const activeProducts = await db
+      .select()
+      .from(products)
+      .where(eq(products.active, true))
+      .orderBy(asc(products.id));
+
+    const nlp = await parseNaturalLanguageOrder(rawText, activeProducts);
+
+    if (nlp.items.length > 0) {
+      const productMap = new Map(activeProducts.map((p) => [p.id, p]));
+      const addedNotes: string[] = [];
+      const warnings: string[] = [];
+
+      for (const parsedItem of nlp.items) {
+        const prod = productMap.get(parsedItem.productId);
+        if (!prod) continue;
+        if (prod.stockQty <= 0) {
+          warnings.push(`⚠️ *${prod.name}* is currently out of stock.`);
+          continue;
+        }
+
+        const existing = cart.find((c) => c.productId === prod.id);
+        const currentQty = existing?.qty ?? 0;
+        const allowedQty = Math.min(
+          parsedItem.qty,
+          Math.max(0, prod.stockQty - currentQty)
+        );
+
+        if (allowedQty <= 0) {
+          warnings.push(
+            `⚠️ *${prod.name}* already has max available stock (${prod.stockQty}) in your cart.`
+          );
+          continue;
+        }
+
+        if (allowedQty < parsedItem.qty) {
+          warnings.push(
+            `⚠️ Only ${allowedQty} more of *${prod.name}* available (requested ${parsedItem.qty}).`
+          );
+        }
+
+        if (existing) {
+          existing.qty += allowedQty;
+        } else {
+          cart.push({ productId: prod.id, qty: allowedQty });
+        }
+        addedNotes.push(`✅ Added *${allowedQty} × ${prod.name}*`);
+      }
+
+      if (addedNotes.length > 0) {
+        const resolvedAddress =
+          nlp.extractedAddress ||
+          (nlp.useUsualAddress && customer.address ? customer.address : "");
+
+        const readyToConfirm =
+          Boolean(resolvedAddress) &&
+          nlp.wantsCheckout &&
+          !customer.name.startsWith("WhatsApp ");
+
+        await db
+          .update(whatsappSessions)
+          .set({
+            cartJson: cart,
+            state: readyToConfirm ? "AWAITING_CONFIRM" : "BROWSING",
+            pendingAddress: resolvedAddress || session.pendingAddress,
+            updatedAt: new Date(),
+          })
+          .where(eq(whatsappSessions.id, session.id));
+
+        const summary = await buildCartSummary(cart);
+        const warningText =
+          warnings.length > 0 ? `\n${warnings.join("\n")}\n` : "";
+
+        if (readyToConfirm) {
+          reply = {
+            text:
+              `✨ *Smart Order Parsed*\n` +
+              `${addedNotes.join("\n")}${warningText}\n\n` +
+              `🧾 *Review & Confirm*\n` +
+              `${summary.lines.join("\n")}\n\n` +
+              `Subtotal: ${formatMoney(summary.subtotalCents)}\n` +
+              `Tax: ${formatMoney(summary.taxCents)}\n` +
+              `*Total: ${formatMoney(summary.totalCents)}*\n\n` +
+              `📍 Delivery Address: ${resolvedAddress}`,
+            buttons: [
+              { id: "confirm", title: "Confirm Order" },
+              { id: "change_address", title: "Change Address" },
+              { id: "clear", title: "Clear Cart" },
+            ],
+          };
+        } else {
+          reply = {
+            text:
+              `✨ *Added to Your Cart*\n` +
+              `${addedNotes.join("\n")}${warningText}\n\n` +
+              `🛒 *Current Cart*\n` +
+              `${summary.lines.join("\n")}\n\n` +
+              `*Total: ${formatMoney(summary.totalCents)}*` +
+              (resolvedAddress
+                ? `\n📍 Address noted: ${resolvedAddress}`
+                : ""),
+            buttons: [
+              { id: "checkout", title: "Checkout" },
+              { id: "catalog", title: "Add More" },
+              { id: "clear", title: "Clear Cart" },
+            ],
+          };
+        }
+      } else {
+        reply = {
+          text:
+            warnings.join("\n") ||
+            "Those items are currently out of stock. Tap *Browse Catalog* to see available items.",
+          buttons: [
+            { id: "catalog", title: "Browse Catalog" },
+            { id: "cart", title: "View Cart" },
+          ],
+        };
+      }
+    } else {
+      reply = {
+        text:
+          `I didn't quite catch that. You can type naturally like:\n` +
+          `• _"Send 2 coffee and 1 mug to my usual address"_\n` +
+          `• Or use \`catalog\`, \`cart\`, \`orders\`, or \`agent\` for live support.`,
+        buttons: [
+          { id: "catalog", title: "Browse Catalog" },
+          { id: "cart", title: "View Cart" },
+          { id: "orders", title: "My Orders" },
+        ],
+      };
+    }
   }
 
   const outbound = await sendWhatsAppMessage({
@@ -638,9 +817,10 @@ export async function processInboundWhatsAppMessage(
     buttons: reply.buttons,
     orderNumber: reply.orderNumber,
     invoiceNumber: reply.invoiceNumber,
+    senderRole: "BOT",
     channel: input.channel,
     attemptCloudApi: input.channel === "CLOUD_API",
   });
 
-  return { customer, outbound };
+  return { customer, outbound, paused: false };
 }

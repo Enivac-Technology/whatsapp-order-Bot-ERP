@@ -168,10 +168,19 @@ export async function createOrderWithInvoice(input: CreateOrderInput) {
   });
 }
 
+export interface UpdateOrderStatusOptions {
+  trackingNumber?: string;
+  trackingUrl?: string;
+  notifyCustomer?: boolean;
+}
+
 export async function updateOrderStatusWithNotification(
   orderId: number,
-  nextStatus: Order["status"]
+  nextStatus: Order["status"],
+  options: UpdateOrderStatusOptions = {}
 ) {
+  const { trackingNumber, trackingUrl, notifyCustomer = true } = options;
+
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -205,9 +214,21 @@ export async function updateOrderStatusWithNotification(
         .where(eq(invoices.orderId, orderId));
     }
 
+    const nextTrackingNumber =
+      trackingNumber !== undefined
+        ? trackingNumber.trim()
+        : existing.trackingNumber;
+    const nextTrackingUrl =
+      trackingUrl !== undefined ? trackingUrl.trim() : existing.trackingUrl;
+
     const [updated] = await tx
       .update(orders)
-      .set({ status: nextStatus, updatedAt: new Date() })
+      .set({
+        status: nextStatus,
+        trackingNumber: nextTrackingNumber,
+        trackingUrl: nextTrackingUrl,
+        updatedAt: new Date(),
+      })
       .where(eq(orders.id, orderId))
       .returning();
 
@@ -220,14 +241,24 @@ export async function updateOrderStatusWithNotification(
   });
 
   // Notify customer on WhatsApp (persisted for simulator & sent via Cloud API if configured)
-  if (result.customer?.phone) {
+  if (notifyCustomer && result.customer?.phone) {
+    const trackingLines: string[] = [];
+    if (result.order.trackingNumber) {
+      trackingLines.push(`🔖 Tracking #: *${result.order.trackingNumber}*`);
+    }
+    if (result.order.trackingUrl) {
+      trackingLines.push(`🔗 Track package: ${result.order.trackingUrl}`);
+    }
+    const trackingBlock =
+      trackingLines.length > 0 ? `\n\n${trackingLines.join("\n")}` : "";
+
     const statusMessages: Record<Order["status"], string> = {
-      PENDING: `Order *${result.order.orderNumber}* is marked as PENDING.`,
-      CONFIRMED: `Good news! Your order *${result.order.orderNumber}* (${formatMoney(result.order.totalCents)}) has been *CONFIRMED* and is being prepared.`,
-      PROCESSING: `Your order *${result.order.orderNumber}* is now being *PACKED & PROCESSED*.`,
-      SHIPPED: `Your order *${result.order.orderNumber}* has been *SHIPPED*! Delivery address: ${result.order.shippingAddress || "On file"}.`,
-      DELIVERED: `Your order *${result.order.orderNumber}* has been *DELIVERED*. Thank you for ordering with us!`,
-      CANCELLED: `Your order *${result.order.orderNumber}* has been *CANCELLED* and inventory has been released.`,
+      PENDING: `🕒 Order *${result.order.orderNumber}* is marked as *PENDING*.`,
+      CONFIRMED: `✅ Good news! Your order *${result.order.orderNumber}* (${formatMoney(result.order.totalCents)}) has been *CONFIRMED* and is queued for preparation.`,
+      PROCESSING: `📦 Your order *${result.order.orderNumber}* is now being *PACKED & PROCESSED* at our warehouse.`,
+      SHIPPED: `🚚 Your order *${result.order.orderNumber}* has been *SHIPPED*!\n📍 Delivery address: ${result.order.shippingAddress || "On file"}${trackingBlock}`,
+      DELIVERED: `🎉 Your order *${result.order.orderNumber}* has been *DELIVERED*! Thank you for ordering with us.${trackingBlock}`,
+      CANCELLED: `❌ Your order *${result.order.orderNumber}* has been *CANCELLED* and inventory has been released.`,
     };
 
     await sendWhatsAppMessage({
@@ -237,6 +268,9 @@ export async function updateOrderStatusWithNotification(
         { id: "orders", title: "My Orders" },
         { id: "catalog", title: "Browse Catalog" },
       ],
+      orderNumber: result.order.orderNumber,
+      trackingUrl: result.order.trackingUrl || undefined,
+      senderRole: "SYSTEM",
       channel: "SIMULATOR",
       attemptCloudApi: true,
     });

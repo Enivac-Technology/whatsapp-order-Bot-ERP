@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, RefreshCw, ChevronRight, X } from "lucide-react";
+import { Plus, RefreshCw, ChevronRight, X, Truck, ExternalLink, CheckCircle2 } from "lucide-react";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import {
   InvoiceStatusBadge,
@@ -27,6 +27,8 @@ interface OrderRow {
   taxCents: number;
   totalCents: number;
   shippingAddress: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
   notes: string;
   createdAt: string;
   customer: { id: number; name: string; phone: string; address: string } | null;
@@ -87,6 +89,9 @@ export default function OrdersPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selected, setSelected] = useState<OrderRow | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [trackingNumber, setTrackingNumber] = useState("");
+  const [trackingUrl, setTrackingUrl] = useState("");
+  const [notifyToast, setNotifyToast] = useState<string | null>(null);
 
   // Manual order modal state
   const [showCreate, setShowCreate] = useState(false);
@@ -145,13 +150,22 @@ export default function OrdersPage() {
 
   async function updateStatus(orderId: number, status: string) {
     setUpdating(true);
+    setNotifyToast(null);
     try {
       const res = await fetch(`/api/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({
+          status,
+          ...(trackingNumber.trim() ? { trackingNumber: trackingNumber.trim() } : {}),
+          ...(trackingUrl.trim() ? { trackingUrl: trackingUrl.trim() } : {}),
+          notifyCustomer: true,
+        }),
       });
       if (res.ok) {
+        setNotifyToast(
+          `Order updated to ${status} & WhatsApp notification sent to customer.`
+        );
         await loadOrders();
       }
     } finally {
@@ -265,7 +279,12 @@ export default function OrdersPage() {
                   filtered.map((o) => (
                     <tr
                       key={o.id}
-                      onClick={() => setSelected(o)}
+                      onClick={() => {
+                        setSelected(o);
+                        setTrackingNumber(o.trackingNumber || "");
+                        setTrackingUrl(o.trackingUrl || "");
+                        setNotifyToast(null);
+                      }}
                       className={`cursor-pointer transition-colors ${
                         selected?.id === o.id
                           ? "bg-emerald-50/60"
@@ -391,18 +410,71 @@ export default function OrdersPage() {
                 </div>
               )}
 
+              {(selected.trackingNumber || selected.trackingUrl) && (
+                <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-100 text-xs space-y-1">
+                  <div className="font-semibold text-indigo-900 flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5" />
+                    Shipment Tracking
+                  </div>
+                  {selected.trackingNumber && (
+                    <div className="text-indigo-800 font-mono">
+                      #{selected.trackingNumber}
+                    </div>
+                  )}
+                  {selected.trackingUrl && (
+                    <a
+                      href={selected.trackingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-medium break-all"
+                    >
+                      {selected.trackingUrl}
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {notifyToast && (
+                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                  <span>{notifyToast}</span>
+                </div>
+              )}
+
               {(NEXT_STATUS_ACTIONS[selected.status]?.length ?? 0) > 0 && (
-                <div className="pt-2 space-y-2">
+                <div className="pt-2 space-y-2.5">
                   <div className="text-xs font-semibold uppercase text-slate-500">
                     Fulfillment Actions (Auto-notifies WhatsApp)
                   </div>
+                  {["CONFIRMED", "PROCESSING", "SHIPPED"].includes(
+                    selected.status
+                  ) && (
+                    <div className="space-y-2 p-3 rounded-lg bg-slate-50 border border-slate-100">
+                      <div className="text-[11px] font-medium text-slate-600">
+                        Optional Tracking Info (included in WhatsApp message)
+                      </div>
+                      <input
+                        value={trackingNumber}
+                        onChange={(e) => setTrackingNumber(e.target.value)}
+                        placeholder="Tracking # (e.g. DHL-882910)"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-200 bg-white"
+                      />
+                      <input
+                        value={trackingUrl}
+                        onChange={(e) => setTrackingUrl(e.target.value)}
+                        placeholder="Tracking URL (e.g. https://track.example.com/882910)"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-200 bg-white"
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-col gap-2">
                     {NEXT_STATUS_ACTIONS[selected.status].map((act) => (
                       <button
                         key={act.status}
                         disabled={updating}
                         onClick={() => updateStatus(selected.id, act.status)}
-                        className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
                           act.danger
                             ? "border border-rose-200 text-rose-700 hover:bg-rose-50"
                             : "bg-emerald-600 hover:bg-emerald-700 text-white"

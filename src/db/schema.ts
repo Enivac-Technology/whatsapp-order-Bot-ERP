@@ -96,6 +96,8 @@ export const orders = pgTable(
     taxCents: integer("tax_cents").notNull().default(0),
     totalCents: integer("total_cents").notNull().default(0),
     shippingAddress: text("shipping_address").notNull().default(""),
+    trackingNumber: text("tracking_number").notNull().default(""),
+    trackingUrl: text("tracking_url").notNull().default(""),
     notes: text("notes").notNull().default(""),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -159,6 +161,9 @@ export interface MessagePayload {
   buttons?: QuickReplyButton[];
   orderNumber?: string;
   invoiceNumber?: string;
+  senderRole?: "BOT" | "AGENT" | "CAMPAIGN" | "SYSTEM";
+  campaignId?: number;
+  trackingUrl?: string;
 }
 
 export const whatsappSessions = pgTable(
@@ -172,9 +177,31 @@ export const whatsappSessions = pgTable(
     state: botStateEnum("state").notNull().default("IDLE"),
     cartJson: jsonb("cart_json").$type<CartItem[]>().notNull().default([]),
     pendingAddress: text("pending_address").notNull().default(""),
+    botPaused: boolean("bot_paused").notNull().default(false),
+    pausedBy: text("paused_by").notNull().default(""),
+    handoverReason: text("handover_reason").notNull().default(""),
+    lastReminderAt: timestamp("last_reminder_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [index("wa_sessions_phone_idx").on(table.phone)]
+  (table) => [
+    index("wa_sessions_phone_idx").on(table.phone),
+    index("wa_sessions_paused_idx").on(table.botPaused),
+    index("wa_sessions_updated_idx").on(table.updatedAt),
+  ]
+);
+
+export const whatsappCampaigns = pgTable(
+  "whatsapp_campaigns",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    segment: text("segment").notNull(),
+    messageTemplate: text("message_template").notNull(),
+    recipientCount: integer("recipient_count").notNull().default(0),
+    sentCount: integer("sent_count").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("wa_campaigns_created_idx").on(table.createdAt)]
 );
 
 export const whatsappMessages = pgTable(
@@ -199,3 +226,4 @@ export type OrderItem = typeof orderItems.$inferSelect;
 export type Invoice = typeof invoices.$inferSelect;
 export type WhatsappSession = typeof whatsappSessions.$inferSelect;
 export type WhatsappMessage = typeof whatsappMessages.$inferSelect;
+export type WhatsappCampaign = typeof whatsappCampaigns.$inferSelect;

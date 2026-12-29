@@ -40,6 +40,9 @@ export interface SendWhatsAppOptions {
   buttons?: QuickReplyButton[];
   orderNumber?: string;
   invoiceNumber?: string;
+  senderRole?: "BOT" | "AGENT" | "CAMPAIGN" | "SYSTEM";
+  campaignId?: number;
+  trackingUrl?: string;
   channel: "CLOUD_API" | "SIMULATOR";
   attemptCloudApi?: boolean;
 }
@@ -51,6 +54,9 @@ export async function sendWhatsAppMessage(options: SendWhatsAppOptions) {
     buttons,
     orderNumber,
     invoiceNumber,
+    senderRole,
+    campaignId,
+    trackingUrl,
     channel,
     attemptCloudApi = channel === "CLOUD_API",
   } = options;
@@ -123,11 +129,19 @@ export async function sendWhatsAppMessage(options: SendWhatsAppOptions) {
   }
 
   const payloadJson: MessagePayload | null =
-    buttons?.length || orderNumber || invoiceNumber
+    buttons?.length ||
+    orderNumber ||
+    invoiceNumber ||
+    senderRole ||
+    campaignId ||
+    trackingUrl
       ? {
           ...(buttons?.length ? { buttons } : {}),
           ...(orderNumber ? { orderNumber } : {}),
           ...(invoiceNumber ? { invoiceNumber } : {}),
+          ...(senderRole ? { senderRole } : {}),
+          ...(campaignId ? { campaignId } : {}),
+          ...(trackingUrl ? { trackingUrl } : {}),
         }
       : null;
 

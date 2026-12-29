@@ -14,6 +14,9 @@ const updateStatusSchema = z.object({
     "DELIVERED",
     "CANCELLED",
   ]),
+  trackingNumber: z.string().max(120).optional(),
+  trackingUrl: z.string().max(500).optional(),
+  notifyCustomer: z.boolean().optional(),
 });
 
 export async function GET(
@@ -76,7 +79,12 @@ export async function PATCH(
 
     const updated = await updateOrderStatusWithNotification(
       orderId,
-      parsed.data.status
+      parsed.data.status,
+      {
+        trackingNumber: parsed.data.trackingNumber,
+        trackingUrl: parsed.data.trackingUrl,
+        notifyCustomer: parsed.data.notifyCustomer,
+      }
     );
 
     return NextResponse.json({ order: updated });
