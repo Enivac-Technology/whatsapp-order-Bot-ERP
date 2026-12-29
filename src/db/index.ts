@@ -18,8 +18,17 @@ function createPool(): Pool {
     connectionString.includes("localhost") ||
     connectionString.includes("127.0.0.1");
 
+  let cleanUrl = connectionString;
+  try {
+    const u = new URL(connectionString);
+    u.searchParams.delete("pgbouncer");
+    cleanUrl = u.toString();
+  } catch {
+    // keep raw string
+  }
+
   return new Pool({
-    connectionString,
+    connectionString: cleanUrl,
     ssl: isLocal ? false : { rejectUnauthorized: false },
     max: 10,
   });

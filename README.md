@@ -1,4 +1,4 @@
-# Apex Trade ERP — Custom ERP + WhatsApp Order Bot
+# Enivac Bot ERP — Custom ERP + WhatsApp Order Bot
 
 Full-stack **Order-to-Cash ERP** built with **Next.js (App Router, TypeScript, Tailwind CSS)**, **Drizzle ORM**, and **PostgreSQL (Supabase / Neon / Local)**, featuring an official **Meta WhatsApp Cloud API** order bot and a built-in **Interactive WhatsApp Simulator**.
 

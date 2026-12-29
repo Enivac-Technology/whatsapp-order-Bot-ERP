@@ -1,6 +1,6 @@
 export const CURRENCY_SYMBOL = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || "$";
 export const BUSINESS_NAME =
-  process.env.NEXT_PUBLIC_BUSINESS_NAME || "Apex Trade ERP";
+  process.env.NEXT_PUBLIC_BUSINESS_NAME || "Enivac Bot ERP";
 
 export function formatMoney(cents: number): string {
   const value = (cents / 100).toFixed(2);

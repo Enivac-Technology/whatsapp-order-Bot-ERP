@@ -4,7 +4,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Send,
-  MessageCircle,
   CheckCircle2,
   PlugZap,
   RefreshCw,
@@ -140,11 +139,13 @@ function WhatsAppSimulatorInner() {
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[680px]">
           <div className="bg-emerald-700 text-white px-4 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-emerald-500 flex items-center justify-center">
-                <MessageCircle className="w-5 h-5" />
-              </div>
+              <img
+                src="/enivac-icon.svg"
+                alt="Enivac Bot ERP"
+                className="w-9 h-9 rounded-full shadow-xs shrink-0"
+              />
               <div>
-                <div className="font-semibold text-sm">Apex Trade Order Bot</div>
+                <div className="font-semibold text-sm">Enivac Bot ERP</div>
                 <div className="text-[11px] text-emerald-100">
                   Simulating as {phone}
                 </div>

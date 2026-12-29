@@ -9,7 +9,6 @@ import {
   Users,
   FileText,
   MessageCircle,
-  Boxes,
 } from "lucide-react";
 
 const navItems = [
@@ -33,12 +32,14 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <aside className="no-print w-64 shrink-0 bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-800">
-          <div className="w-9 h-9 rounded-lg bg-emerald-500 flex items-center justify-center text-white shadow-sm">
-            <Boxes className="w-5 h-5" />
-          </div>
+          <img
+            src="/enivac-icon.svg"
+            alt="Enivac Bot ERP"
+            className="w-9 h-9 rounded-lg shadow-sm shrink-0"
+          />
           <div>
             <div className="font-semibold text-sm tracking-tight text-white">
-              Apex Trade ERP
+              Enivac Bot ERP
             </div>
             <div className="text-[11px] text-slate-400">
               Order-to-Cash + WhatsApp
