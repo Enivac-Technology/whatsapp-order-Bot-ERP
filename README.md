@@ -42,3 +42,19 @@ Full-stack **Order-to-Cash ERP** built with **Next.js (App Router, TypeScript, T
    - **Callback URL**: `https://<your-domain>/api/whatsapp/webhook`
    - **Verify Token**: matches `WHATSAPP_VERIFY_TOKEN`
    - Subscribe to the **`messages`** webhook field.
+
+## CI/CD Pipeline (GitHub Actions + Supabase + Vercel)
+
+This repo includes `.github/workflows/ci-cd.yml` with three automated stages:
+
+1. **CI (`ci`)** — Runs on every PR and push to `main`: installs dependencies, runs `tsc --noEmit`, and verifies `next build`.
+2. **Supabase Schema Sync (`migrate-supabase`)** — Runs on push to `main`: automatically pushes Drizzle schema changes to Supabase PostgreSQL via `pnpm db:push --force`.
+3. **Vercel Production Deploy (`deploy-vercel`)** — Runs on push to `main` after CI + Supabase migration succeed.
+
+Add these Repository Secrets in **GitHub -> Settings -> Secrets and variables -> Actions**:
+
+- `DATABASE_URL` — Your Supabase PostgreSQL Pooler URI
+- `VERCEL_TOKEN` — Create in Vercel -> Account Settings -> Tokens
+- `VERCEL_ORG_ID` — Found in Vercel Team/Account Settings (or `.vercel/project.json` after `vercel link`)
+- `VERCEL_PROJECT_ID` — Found in Vercel Project -> Settings -> General
+
