@@ -61,10 +61,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Push Drizzle schema to Supabase PostgreSQL
-        if: ${{ secrets.DATABASE_URL != '' }}
-        run: pnpm db:push --force
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            pnpm db:push --force
+          else
+            echo "Skipping schema push (DATABASE_URL secret not set in GitHub Actions)."
+          fi
 
   deploy-vercel:
     name: Deploy to Vercel Production
