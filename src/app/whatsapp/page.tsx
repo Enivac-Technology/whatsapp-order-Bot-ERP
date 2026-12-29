@@ -2,12 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  Send,
-  CheckCircle2,
-  PlugZap,
-  RefreshCw,
-} from "lucide-react";
+import { Send, RefreshCw } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 
 interface QuickButton {
@@ -43,8 +38,6 @@ function WhatsAppSimulatorInner() {
   const [customPhone, setCustomPhone] = useState(initialPhone);
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
-  const [cloudApiConfigured, setCloudApiConfigured] = useState(false);
-  const [verifyToken, setVerifyToken] = useState("");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,8 +54,6 @@ function WhatsAppSimulatorInner() {
       if (!res.ok) throw new Error(json.error || "Failed to load chat");
       setMessages(json.messages);
       setCustomers(json.customers || []);
-      setCloudApiConfigured(Boolean(json.cloudApiConfigured));
-      setVerifyToken(json.verifyToken || "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load simulator");
     }
@@ -264,7 +255,7 @@ function WhatsAppSimulatorInner() {
           </form>
         </div>
 
-        {/* Right Column: Customer Phone Switcher + Meta Cloud API Setup */}
+        {/* Right Column: Customer Phone Switcher */}
         <div className="lg:col-span-5 space-y-5">
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
             <h2 className="font-semibold text-sm text-slate-900">
@@ -287,58 +278,6 @@ function WhatsAppSimulatorInner() {
               >
                 Switch
               </button>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
-                <PlugZap className="w-4 h-4 text-emerald-600" />
-                Meta WhatsApp Cloud API
-              </div>
-              {cloudApiConfigured ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Connected
-                </span>
-              ) : (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                  Simulator Mode
-                </span>
-              )}
-            </div>
-
-            <div className="text-xs text-slate-600 space-y-2.5">
-              <p>
-                To connect a real WhatsApp Business number via Meta Cloud API:
-              </p>
-              <ol className="list-decimal list-inside space-y-1.5 text-slate-600">
-                <li>
-                  Create a Meta App with the <strong>WhatsApp</strong> product at{" "}
-                  <span className="font-mono text-slate-800">
-                    developers.facebook.com
-                  </span>
-                </li>
-                <li>
-                  Add <code className="bg-slate-100 px-1 rounded">WHATSAPP_ACCESS_TOKEN</code>{" "}
-                  and <code className="bg-slate-100 px-1 rounded">WHATSAPP_PHONE_NUMBER_ID</code>{" "}
-                  to your <code className="bg-slate-100 px-1 rounded">.env</code>
-                </li>
-                <li>
-                  Expose your server (e.g. Vercel or <code className="bg-slate-100 px-1 rounded">ngrok http 3000</code>) and set Webhook Callback URL:
-                  <div className="mt-1 p-2 rounded bg-slate-900 text-emerald-300 font-mono text-[11px] break-all">
-                    https://&lt;your-domain&gt;/api/whatsapp/webhook
-                  </div>
-                </li>
-                <li>
-                  Use Verify Token:
-                  <div className="mt-1 p-2 rounded bg-slate-100 text-slate-800 font-mono text-[11px]">
-                    {verifyToken || "whatsapp_erp_verify_token_123"}
-                  </div>
-                </li>
-                <li>
-                  Subscribe to the <strong>messages</strong> webhook field.
-                </li>
-              </ol>
             </div>
           </div>
         </div>

@@ -37,8 +37,6 @@ export async function GET(req: NextRequest) {
       session: session ?? null,
       customers: allCustomers,
       cloudApiConfigured: isCloudApiConfigured(),
-      verifyToken:
-        process.env.WHATSAPP_VERIFY_TOKEN || "whatsapp_erp_verify_token_123",
     });
   } catch (err) {
     console.error("GET /api/whatsapp/simulate error:", err);
